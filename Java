@@ -1,0 +1,68 @@
+
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { generateNotes } from '@semantic-release/release-notes-generator';
+
+const [repo, base, head, version, output] = process.argv.slice(2);
+
+if (!output) {
+    console.error('Usage: node generate-changelog.mjs <repo> <base> <head> <version> <output>');
+    process.exit(1);
+}
+
+// Execute Git commands against the target repository.
+const git = (...args) =>
+    execFileSync('git', args, {
+        cwd: repo,
+        encoding: 'utf8'
+    }).trim();
+
+// Extract commits between the specified release references.
+const raw = git(
+    'log',
+    `${base}..${head}`,
+    '--no-merges',
+    '--format=%H%x1f%B%x1e'
+);
+
+const commits = raw.split('\x1e')
+    .filter(entry => entry.trim())
+    .map(entry => {
+        const [hash, message] = entry.trim().split('\x1f');
+        return { hash, message: message.trim() };
+    });
+
+const repositoryUrl = git('remote', 'get-url', 'origin');
+
+// Generate release notes without tagging or publishing.
+const notes = await generateNotes({}, {
+    cwd: repo,
+    commits,
+    options: { repositoryUrl },
+    lastRelease: {
+        gitTag: base,
+        gitHead: git('rev-parse', base)
+    },
+    nextRelease: {
+        version,
+        gitTag: head,
+        gitHead: git('rev-parse', head)
+    },
+    logger: console
+});
+
+// Preserve all commit subjects, including non-conventional commits.
+const history = commits.map(commit =>
+    `- ${commit.message.split('\n')[0]} (${commit.hash.slice(0, 8)})`
+).join('\n');
+
+const report = [
+    notes,
+    '## Complete Commit History',
+    history
+].join('\n\n');
+
+writeFileSync(output, report, 'utf8');
+
+console.log(`Commits processed: ${commits.length}`);
+console.log(`Changelog generated: ${output}`);
