@@ -1,0 +1,83 @@
+
+name: Generate Release Changelog
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Target repository
+        required: true
+        default: abbvie-migrated/abbvie-intelligence-api
+        type: string
+      base:
+        description: Previous release reference
+        required: true
+        default: '4.0'
+        type: string
+      head:
+        description: Target release reference
+        required: true
+        default: '4.0.1'
+        type: string
+      version:
+        description: Release version
+        required: true
+        default: '4.0.1'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate-changelog:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout automation repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout target repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.head }}
+          token: ${{ secrets.CHANGELOG_READ_TOKEN }}
+          fetch-depth: 0
+          path: target-repo
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        working-directory: changelog-poc
+        run: npm ci --legacy-peer-deps
+
+      - name: Security audit
+        working-directory: changelog-poc
+        run: npm audit --audit-level=high
+
+      - name: Generate changelog
+        working-directory: changelog-poc
+        env:
+          BASE_REF: ${{ inputs.base }}
+          HEAD_REF: ${{ inputs.head }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          node generate-changelog.mjs \
+            ../target-repo \
+            "$BASE_REF" \
+            "$HEAD_REF" \
+            "$RELEASE_VERSION" \
+            release-changelog.md
+
+      - name: Upload changelog
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-changelog
+          path: changelog-poc/release-changelog.md
+          if-no-files-found: error
