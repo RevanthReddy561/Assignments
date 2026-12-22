@@ -1,0 +1,21 @@
+set -euo pipefail
+
+echo "Checking AWS CLI..."
+aws --version
+
+echo "Validating AWS account..."
+
+: "${AWS_REGION:?AWS region is required}"
+: "${EXPECTED_AWS_ACCOUNT_ID:?UAT account ID is required}"
+
+ACCOUNT_ID=$(aws sts get-caller-identity \
+  --region "$AWS_REGION" \
+  --query Account \
+  --output text)
+
+if [[ "$ACCOUNT_ID" != "$EXPECTED_AWS_ACCOUNT_ID" ]]; then
+  echo "ERROR: Incorrect AWS account"
+  exit 1
+fi
+
+echo "UAT AWS account validation successful."
